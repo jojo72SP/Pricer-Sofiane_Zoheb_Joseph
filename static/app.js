@@ -263,7 +263,7 @@ const gainTxt = (ex) => ex.gain_illimite ? 'Illimité' : fmtMontant(ex.gain_max)
 const perteTxt = (ex) => ex.perte_illimitee ? 'Illimitée' : fmtMontant(ex.perte_max);
 const grec = (d, cle) => { const g = (d.grecs || []).find(x => x.cle === cle); return g && g.valeur != null ? fmtGrec(g.valeur) : '—'; };
 const noteGrecsOptions = m => m === 'bs'
-  ? 'Formules analytiques du cours (chapitres 8 et 9). Vega, vanna, vomma, zomma, ultima : pour +1 point de volatilité ; theta, charm, color : par jour ; rho : pour +1 point de taux.'
+  ? 'Formules analytiques. Vega, vanna, vomma, zomma, ultima : pour +1 point de volatilité ; theta, charm, color : par jour ; rho : pour +1 point de taux.'
   : 'Grecs par différences finies sur les mêmes tirages Monte Carlo. Les grecs d’ordre 3 (color, speed, zomma, ultima) sont trop bruités en simulation : ils ne sont disponibles qu’en Black-Scholes.';
 
 // =====================================================================
@@ -303,14 +303,14 @@ const noteGrecsOptions = m => m === 'bs'
           labels: {payoff: 'Payoff (sans prime)', pnl: 'Profit net (prime incluse)'},
           markers: [{x: Number($('opt-k').value), label: 'Strike', color: '#3d4a63'}],
           aria: 'Payoff et profit d’une option à l’échéance'}) +
-        '<p class="chart-note">Profit à l’échéance en intégrant la prime, sans actualisation, comme dans le cours (ch. 2.5).</p>')
+        '<p class="chart-note">Profit à l’échéance en intégrant la prime, sans actualisation.</p>')
         + greeksCard(d.grecs, {note: noteGrecsOptions(d.methode)});
     }});
   });
 })();
 
 // =====================================================================
-// 5. Onglet II : stratégies du chapitre 3
+// 5. Onglet II : stratégies
 // =====================================================================
 (function () {
   const catalogue = {};
@@ -328,7 +328,7 @@ const noteGrecsOptions = m => m === 'bs'
     if (!s) return;
     const d = $('strat-desc');
     d.hidden = false;
-    d.innerHTML = `<b>${esc(s.nom)}</b> (cours §${esc(s.section)})<br>Construction : ${esc(s.construction)}<br>Vue : ${esc(s.vue)}<br>${esc(s.interet)}`;
+    d.innerHTML = `<b>${esc(s.nom)}</b><br>Construction : ${esc(s.construction)}<br>Vue : ${esc(s.vue)}<br>${esc(s.interet)}`;
     const def = defauts(nom, spot());
     let html = s.parametres.map(p => `<div><label for="sp-${p}">${NOMS[p]}</label><input id="sp-${p}" type="number" value="${def[p]}" min="0.0001" step="any" required></div>`).join('');
     if (nom === 'risk_reversal') html += '<div class="full"><label for="sp-sens">Sens</label><select id="sp-sens"><option value="haussier">Haussier : long call, short put</option><option value="baissier">Baissier : long put, short call</option></select></div>';
@@ -375,7 +375,7 @@ const noteGrecsOptions = m => m === 'bs'
           labels: {pnl: 'Profit net de la stratégie'},
           markers: niveaux.map(k => ({x: k, label: 'K ' + fmtNb(k), color: '#3d4a63'})),
           aria: 'Profil de gain de la stratégie à l’échéance'}) +
-        '<p class="chart-note">Profit à l’échéance, primes non actualisées (cours, ch. 3). Les prix de toutes les jambes utilisent la même volatilité : le smile et le skew ne sont pas modélisés.</p>')
+        '<p class="chart-note">Profit à l’échéance, primes non actualisées. Les prix de toutes les jambes utilisent la même volatilité : le smile et le skew ne sont pas modélisés.</p>')
         + carte('Composition', `<table class="tbl"><thead><tr><th>Jambe</th><th>Position</th><th>Strike</th><th>Maturité (ans)</th><th>Prix unitaire</th></tr></thead><tbody>${lignes}</tbody></table>
           <p class="chart-note">${esc(d.construction)}. ${esc(d.interet)}</p>`)
         + greeksCard(d.grecs, {note: noteGrecsOptions(d.methode) + ' Grecs de la stratégie entière (somme des jambes).'});
