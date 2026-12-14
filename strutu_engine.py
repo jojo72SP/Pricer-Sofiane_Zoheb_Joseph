@@ -278,7 +278,7 @@ def _valider_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
 
 
 def _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon, has_autocall,
-                   first_call_date, strike_pct=1.0):
+                   first_call_date, strike_pct=1.0, n_constats_passes=0):
     """Suit les remboursements de trajectoires déjà simulées.
 
     Montants en fraction du nominal. La colonne 0 de prix contient S0.
@@ -287,6 +287,8 @@ def _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon, has_autocall,
     référence strike_pct * S0 (comme pour le Phoenix). Avec strike_pct = 1,
     c'est exactement S0 ; un autre strike_pct sert à bouger le spot en
     gardant le strike initial fixe (calcul des grecs).
+    n_constats_passes : nombre de dates déjà passées (revalorisation en cours
+    de vie, book) ; les coupons accumulés repartent de ce compteur.
     """
     S0 = strike_pct * S0   # niveau de référence : toutes les barrières s'y rapportent
     n_simulations = prix.shape[0]
@@ -305,8 +307,8 @@ def _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon, has_autocall,
             # La dernière observation relève du remboursement final, pas d'un rappel.
             if k < n_dates - 1 and rappel_autorise:
                 rappel_du = (~rappele) & au_dessus
-                coupons_payes[rappel_du] = coupon * (k + 1)
-                nombre_coupons[rappel_du] = k + 1
+                coupons_payes[rappel_du] = coupon * (k + 1 + n_constats_passes)
+                nombre_coupons[rappel_du] = k + 1 + n_constats_passes
                 date_paiement[rappel_du] = dates[k]
                 date_rappel[rappel_du] = k
                 rappele[rappel_du] = True
@@ -315,8 +317,8 @@ def _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon, has_autocall,
     S_T = prix[:, -1]
     # Le rappel est optionnel ; la condition finale des coupons reste identique.
     coupon_final_du = non_rappeles & (S_T >= K_auto * S0)
-    coupons_payes[coupon_final_du] = coupon * n_dates
-    nombre_coupons[coupon_final_du] = n_dates
+    coupons_payes[coupon_final_du] = coupon * (n_dates + n_constats_passes)
+    nombre_coupons[coupon_final_du] = n_dates + n_constats_passes
 
     perte_capital = np.zeros(n_simulations, dtype=bool)
     if B_pdi is not None:
@@ -335,7 +337,8 @@ def _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon, has_autocall,
 
 
 def _analyse_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
-                       n_simulations, has_autocall, first_call_date, seed, strike_pct=1.0):
+                       n_simulations, has_autocall, first_call_date, seed, strike_pct=1.0,
+                       n_constats_passes=0):
     """Calcul commun : simulation indépendante, suivi des flux, puis statistiques."""
     dates = _valider_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
                               n_simulations, first_call_date)
@@ -346,7 +349,7 @@ def _analyse_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
     if not np.all(np.isfinite(prix)):
         raise ValueError("Simulation non finie : vérifiez les paramètres de marché.")
     res = _flux_autocall(prix, S0, dates, K_auto, B_pdi, coupon,
-                         has_autocall, first_call_date, strike_pct)
+                         has_autocall, first_call_date, strike_pct, n_constats_passes)
 
     actualisation = np.exp(-r * res["date_paiement"])
     flux = (res["remboursement"] + res["coupons"]) * actualisation
@@ -380,7 +383,7 @@ def _analyse_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
 
 def analyse_autocall_plain(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
                             n_simulations=50000, first_call_date=None, seed=None, has_autocall=True,
-                            strike_pct=1.0):
+                            strike_pct=1.0, n_constats_passes=0):
     """Autocall Plain : coupon accumulé jusqu'au rappel ou à maturité.
 
     Conventions identiques au Phoenix : r, q, sigma et coupon en décimal,
@@ -400,4 +403,5 @@ def analyse_autocall_plain(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
     nominal et les coupons accumulés. Ce n'est pas un Phoenix à coupons périodiques.
     """
     return _analyse_autocall(S0, r, q, sigma, obs_dates, K_auto, B_pdi, coupon,
-                              n_simulations, has_autocall, first_call_date, seed, strike_pct)
+                              n_simulations, has_autocall, first_call_date, seed, strike_pct,
+                              n_constats_passes)

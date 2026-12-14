@@ -1,10 +1,11 @@
 # Pricer d'options et de produits structurés
 
-Pricer Python (Flask) construit autour du cours d'options de la S&P Academy. Trois onglets :
+Pricer Python (Flask) construit autour du cours d'options de la S&P Academy. Quatre onglets :
 
 1. **Options vanilles** : long/short call et put, valeur intrinsèque et valeur temps, profil de gain, grecs.
 2. **Stratégies** : 11 stratégies du chapitre 3 (covered call, protective put, long/short straddle, long/short strangle, bull call spread, bear put spread, collar, risk reversal, forward synthétique).
 3. **Produits structurés** : Phoenix, Athéna (Autocall Plain), accumulateur, décumulateur et DRA Daily.
+4. **Book & PnL** : chaque produit pricé peut être booké ; le book est stocké dans `book.xlsx`, les cours sont relevés toutes les 15 minutes et le PnL se met à jour (bouton Refresh). Guide : [README_BOOK.md](README_BOOK.md).
 
 Un bloc **Paramètres de marché à t₀** (spot, volatilité, taux, dividende) alimente les trois onglets. Un bouton bascule la valorisation entre **Black-Scholes** (formule fermée) et **Monte Carlo** quand les deux existent. Tous les produits affichent leurs **grecs** (primaires et principaux secondaires).
 
@@ -63,7 +64,9 @@ Le graphique Phoenix représente seulement le remboursement final des scénarios
 
 ## Fichiers
 
-- `main.py` : serveur Flask et routes `/`, `/api/search_ticker`, `/api/market/<ticker>`, `/api/phoenix`, `/api/autocall`, `/api/option`, `/api/strategies`, `/api/strategie`, `/api/accumulateur`, `/api/dra`.
+- `main.py` : serveur Flask et routes `/`, `/api/search_ticker`, `/api/market/<ticker>`, `/api/phoenix`, `/api/autocall`, `/api/option`, `/api/strategies`, `/api/strategie`, `/api/accumulateur`, `/api/dra`, et les routes `/api/book…` du book.
+- `valorisation_engine.py` : revalorisation d'un produit booké avec le marché du moment.
+- `book_engine.py` : book stocké dans `book.xlsx`, cours, PnL.
 - `options_engine.py` : Black-Scholes, Monte Carlo et grecs d'une option.
 - `strategies_engine.py` : les 11 stratégies du cours.
 - `fixings_engine.py` : accumulateur, décumulateur, DRA Daily.
@@ -82,6 +85,8 @@ Aucun import de `pricer_engine.py` ni de `rates_engine.py` n'est nécessaire. Le
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+`tests/test_book.py` (16 tests) couvre le book : revalorisation, Excel, PnL, routes, sans appel à Yahoo.
 
 `tests/test_nouveaux_moteurs.py` (37 tests) vérifie des propriétés financières : parité call-put, grecs analytiques contre différences finies, signes du tableau du chapitre 10, formules du cours pour les stratégies, accumulateur à volatilité quasi nulle (valeur calculable à la main), strike zéro coût, égalité Black-Scholes / Monte Carlo du DRA, et toutes les routes.
 

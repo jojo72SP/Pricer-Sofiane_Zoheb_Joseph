@@ -33,7 +33,9 @@ document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', (
     t.classList.toggle('active', actif);
     t.setAttribute('aria-selected', actif);
   });
-  ['panel-options', 'panel-strategies', 'panel-structured'].forEach(id => { $(id).hidden = id !== tab.dataset.panel; });
+  ['panel-options', 'panel-strategies', 'panel-structured', 'panel-book'].forEach(id => { $(id).hidden = id !== tab.dataset.panel; });
+  $('market-card').hidden = tab.dataset.panel === 'panel-book';
+  if (tab.dataset.panel === 'panel-book') chargerBook();
 }));
 
 function setMethode(m) {
@@ -246,7 +248,10 @@ async function runCalc({url, payload, bouton, statut, message = 'Calcul en cours
     const data = await rep.json().catch(() => ({}));
     if (!rep.ok) throw new Error(data.error || 'Calcul indisponible.');
     const affiche = onData(data);
-    if (affiche !== false) statut.textContent = 'Calcul terminé.';
+    if (affiche !== false) {
+      statut.textContent = 'Calcul terminé.';
+      proposerBooking(url, payload, statut);
+    }
   } catch (err) {
     statut.className = 'status error';
     statut.textContent = err.name === 'AbortError' ? 'Calcul trop long. Réduis le nombre de simulations et réessaie.' : err.message;
@@ -661,3 +666,144 @@ function verifierAccu() {
 })();
 
 afficherProduit();
+
+// =====================================================================
+// 7. Booking et onglet Book
+// =====================================================================
+const PRODUIT_PAR_ROUTE = {'/api/option': 'option', '/api/strategie': 'strategie', '/api/phoenix': 'phoenix',
+  '/api/autocall': 'autocall_plain', '/api/dra': 'dra'};
+const UNITE_BOOK = {option: 'Nombre d’options', strategie: 'Nombre de stratégies', phoenix: 'Nombre de notes',
+  autocall_plain: 'Nombre de notes', dra: 'Nombre de notes', accumulateur: 'Nombre de contrats', decumulateur: 'Nombre de contrats'};
+
+// Après un calcul réussi : petit formulaire pour booker exactement ce qui vient d'être pricé.
+function proposerBooking(url, payload, statut) {
+  const produit = url === '/api/accumulateur' ? payload.sens : PRODUIT_PAR_ROUTE[url];
+  if (!produit) return;
+  const form = statut.closest('form');
+  form.querySelectorAll('.book-box').forEach(b => b.remove());
+  const boite = document.createElement('div');
+  boite.className = 'book-box';
+  const ticker = $('m-ticker').value.trim().toUpperCase();
+  const sensDefaut = produit === 'option' && payload.position === 'short' ? 'vente' : 'achat';
+  const structure = ['phoenix', 'autocall_plain', 'dra'].includes(produit);
+  boite.innerHTML = `<h3>Booker ce produit</h3>
+    <div class="fields">
+      <div><label>Sens</label><select class="bk-sens"><option value="achat">Achat</option><option value="vente">Vente</option></select></div>
+      <div><label>${UNITE_BOOK[produit]}</label><input class="bk-qte" type="number" value="1" min="0.0001" step="any"></div>
+      <div class="full"><label>Prix d’exécution unitaire (vide = prix du modèle)</label>
+        <input class="bk-prix" type="number" step="any" placeholder="${structure ? 'ex : ' + (payload.nominal || 1000) + ' = au pair' : 'prix du modèle'}"></div>
+    </div>
+    <p class="hint">Sous-jacent : <b>${ticker ? esc(ticker) : 'aucun ticker (cours à saisir à la main dans le Book)'}</b>${state.devise ? ' · ' + esc(state.devise) : ''}.${produit === 'option' ? ' Le sens reprend la position choisie (long = achat).' : ''}</p>
+    <button class="secondary" type="button">Booker</button>
+    <p class="status bk-status" role="status" aria-live="polite"></p>`;
+  boite.querySelector('.bk-sens').value = sensDefaut;
+  const bouton = boite.querySelector('button'), st = boite.querySelector('.bk-status');
+  bouton.addEventListener('click', async () => {
+    bouton.disabled = true; st.className = 'status bk-status'; st.textContent = 'Booking…';
+    try {
+      const corps = {produit, parametres: payload, ticker, devise: state.devise,
+        sens: boite.querySelector('.bk-sens').value, quantite: boite.querySelector('.bk-qte').value,
+        prix_execution: boite.querySelector('.bk-prix').value};
+      const rep = await fetch('/api/book', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corps)});
+      const data = await rep.json().catch(() => ({}));
+      if (!rep.ok) throw new Error(data.error || 'Booking impossible.');
+      const t = data.trade;
+      st.textContent = `Booké : ${t.libelle} · ${t.sens} ${fmtNb(t.quantite)} · prix ${fmtMontant(t.prix_execution_unitaire)} (id ${t.id}).`;
+    } catch (err) {
+      st.className = 'status bk-status error'; st.textContent = err.message;
+    } finally { bouton.disabled = false; }
+  });
+  statut.after(boite);
+}
+
+const bookEtat = {minuteur: null, dernier: null};
+const clsPnl = v => v == null ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+const montantOuTiret = v => v == null ? '—' : fmtMontant(v);
+
+async function appelBook(url, options = {}) {
+  const rep = await fetch(url, options);
+  const data = await rep.json().catch(() => ({}));
+  if (!rep.ok) throw new Error(data.error || 'Book indisponible.');
+  return data;
+}
+const postJson = (url, corps) => appelBook(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corps || {})});
+
+async function chargerBook({refresh = false} = {}) {
+  const statut = $('book-status'), bouton = $('book-refresh');
+  bouton.disabled = true; statut.className = 'status';
+  statut.textContent = refresh ? 'Relevé des cours et revalorisation…' : 'Chargement du book…';
+  try {
+    const d = refresh ? await postJson('/api/book/refresh') : await appelBook('/api/book');
+    afficherBook(d);
+    const ko = Object.entries(d.etat_cours || {}).filter(([, e]) => e !== 'ok');
+    statut.textContent = (refresh ? 'Cours et PnL mis à jour' : 'Book chargé') + ` (${d.horodatage}).`
+      + (ko.length ? ' Attention : ' + ko.map(([t, e]) => `${t} ${e}`).join(' ; ') : '');
+    if (ko.length) statut.className = 'status error';
+  } catch (err) { erreurStatut(statut, err); }
+  finally { bouton.disabled = false; }
+}
+$('book-refresh').addEventListener('click', () => chargerBook({refresh: true}));
+
+function afficherBook(d) {
+  bookEtat.dernier = d;
+  const t = d.total;
+  const dev = t.devises.length === 1 ? ' ' + t.devises[0] : '';
+  $('book-metrics').innerHTML = metricsGrid([
+    ['Valeur du book' + (t.multi_devises ? ' (devises mélangées)' : ''), fmtMontant(t.valeur) + dev],
+    ['PnL latent', fmtMontant(t.pnl) + dev, clsPnl(t.pnl)],
+    ['PnL depuis le dernier refresh', fmtMontant(t.pnl_depuis_dernier_refresh) + dev, clsPnl(t.pnl_depuis_dernier_refresh)],
+    ['PnL réalisé (trades clôturés)', fmtMontant(d.pnl_realise) + dev, clsPnl(d.pnl_realise)],
+    ['Trades vivants', fmtNb(t.n_trades)],
+    ['Fichier', esc(d.fichier) + ` · refresh auto ${fmtNb(d.refresh_minutes)} min`, 'small'],
+  ]);
+  if (!d.positions.length) {
+    $('book-sj').innerHTML = $('book-positions').innerHTML = '<p class="chart-note">Aucun trade dans le book.</p>';
+    return;
+  }
+  $('book-sj').innerHTML = `<table class="tbl"><thead><tr><th class="txt">Sous-jacent</th><th>Spot</th><th>Relevé</th><th>Trades</th><th>Valeur</th><th>PnL</th><th>Vol de marque (%)</th><th>Spot manuel</th></tr></thead><tbody>${
+    d.par_sous_jacent.map(g => {
+      const c = d.cours[g.ticker] || {};
+      return `<tr><td class="txt"><b>${esc(g.ticker)}</b> ${esc(g.devise || '')}</td><td>${fmt(g.spot)}</td>
+        <td>${esc(c.horodatage || '—')} <span class="badge">${esc(c.source || 'booking')}</span></td><td>${g.n_trades}</td>
+        <td>${fmtMontant(g.valeur)}</td><td class="${clsPnl(g.pnl)}">${fmtMontant(g.pnl)}</td>
+        <td><input class="mini" data-vol="${esc(g.ticker)}" type="number" min="0.01" max="200" step="any" value="${d.marques_vol[g.ticker] ?? ''}" placeholder="booking"></td>
+        <td><input class="mini" data-spot="${esc(g.ticker)}" type="number" min="0.0001" step="any" placeholder="—"></td></tr>`;
+    }).join('')}</tbody></table>`;
+  $('book-positions').innerHTML = `<table class="tbl"><thead><tr><th class="txt">Trade</th><th class="txt">Sous-jacent</th><th>Sens</th><th>Qté</th><th>Prix d’exéc.</th><th>Spot booking → actuel</th><th>Vol</th><th>Maturité rest.</th><th>Valeur unit.</th><th>Valeur</th><th>PnL</th><th>Δ refresh</th><th></th></tr></thead><tbody>${
+    d.positions.map(p => `<tr>
+      <td class="txt"><b>${esc(p.nom_produit)}</b><br><span class="hint">${esc(p.libelle)} · ${esc(p.id)} · ${esc(p.date_booking.slice(0, 16))}</span>${p.erreur ? `<br><span class="status error">${esc(p.erreur)}</span>` : ''}</td>
+      <td class="txt">${esc(p.ticker)}</td><td><span class="tag ${p.sens}">${p.sens}</span></td><td>${fmtNb(p.quantite)}</td>
+      <td>${fmtMontant(p.prix_execution_unitaire)}</td><td>${fmt(p.spot_booking)} → ${fmt(p.spot)}</td><td>${fmtPct(p.vol_pct)}</td>
+      <td>${p.echu ? 'échu' : fmtNb(p.maturite_restante_ans * 12) + ' m'}</td>
+      <td>${montantOuTiret(p.valeur_unitaire)}</td><td>${montantOuTiret(p.valeur)}</td>
+      <td class="${clsPnl(p.pnl)}">${montantOuTiret(p.pnl)}</td><td class="${clsPnl(p.pnl_depuis_dernier_refresh)}">${montantOuTiret(p.pnl_depuis_dernier_refresh)}</td>
+      <td><button class="lien" data-cloturer="${esc(p.id)}">Clôturer</button><button class="lien danger" data-annuler="${esc(p.id)}">Annuler</button></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+// Actions dans les tableaux du book (délégation d'événements).
+async function actionBook(fn, message) {
+  const statut = $('book-status');
+  statut.className = 'status'; statut.textContent = message;
+  try { await fn(); await chargerBook(); } catch (err) { erreurStatut(statut, err); }
+}
+function confirmerClic(bouton) {
+  if (bouton.dataset.confirme) return true;
+  const texte = bouton.textContent;
+  bouton.dataset.confirme = '1'; bouton.textContent = 'Confirmer ?';
+  setTimeout(() => { delete bouton.dataset.confirme; bouton.textContent = texte; }, 3000);
+  return false;
+}
+$('book-positions').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !confirmerClic(b)) return;
+  if (b.dataset.cloturer) actionBook(() => postJson(`/api/book/${b.dataset.cloturer}/cloturer`), 'Clôture au prix du modèle…');
+  if (b.dataset.annuler) actionBook(() => postJson(`/api/book/${b.dataset.annuler}/annuler`), 'Annulation du trade…');
+});
+$('book-sj').addEventListener('change', e => {
+  const i = e.target;
+  if (i.dataset.vol !== undefined) actionBook(() => postJson('/api/book/marque_vol', {ticker: i.dataset.vol, vol_pct: i.value}), 'Nouvelle vol de marque…');
+  if (i.dataset.spot !== undefined && i.value) actionBook(() => postJson('/api/book/cours', {ticker: i.dataset.spot, spot: i.value}), 'Cours manuel enregistré…');
+});
+// L'onglet ouvert se recharge régulièrement : le serveur relève les cours toutes les 15 min.
+setInterval(() => { if (!$('panel-book').hidden) chargerBook(); }, 5 * 60 * 1000);

@@ -9,6 +9,11 @@ from strategies_engine import analyser_strategie, STRATEGIES, strikes_par_defaut
 from fixings_engine import (analyser_accumulateur, analyser_dra, strike_zero_cout,
                             FREQUENCES_CONSTAT, FREQUENCES_PAIEMENT)
 import greeks_engine
+import book_engine
+import os
+import threading
+import time
+from datetime import date
 app = Flask(__name__)
 N_SIM_MIN = 1000
 N_SIM_MAX = 500000
@@ -688,6 +693,142 @@ def api_dra():
         return _err("Le calcul du DRA a échoué. Vérifiez les paramètres et réessayez.", 500)
 
 
+# =====================================================================
+# Book : booking des produits, cours toutes les 15 min, PnL
+# Le book est stocké dans book.xlsx (voir book_engine.py).
+# =====================================================================
+
+REFRESH_MINUTES = float(os.environ.get("BOOK_REFRESH_MIN", "15"))
+_cache_vol = {}
+
+
+def _vol_du_jour(ticker):
+    """Vol historique 1 an, téléchargée une fois par jour et par ticker (elle bouge peu en 15 min)."""
+    cle = (ticker, date.today())
+    if cle not in _cache_vol:
+        _cache_vol[cle] = get_vol_historique(ticker)
+    return _cache_vol[cle]
+
+
+def rafraichir_book():
+    """Relève les cours Yahoo puis revalorise et enregistre le book."""
+    etat = book_engine.relever_cours(get_spot, _vol_du_jour)
+    res = book_engine.valoriser()
+    res["etat_cours"] = etat
+    return res
+
+
+def _boucle_refresh():
+    while True:
+        time.sleep(REFRESH_MINUTES * 60)
+        try:
+            if book_engine.trades():
+                rafraichir_book()
+        except Exception as e:      # le serveur ne doit jamais tomber à cause du refresh
+            print(f"[book] refresh automatique en échec : {e}")
+
+
+def demarrer_refresh_automatique():
+    if os.environ.get("BOOK_AUTO", "1") == "1" and REFRESH_MINUTES > 0:
+        threading.Thread(target=_boucle_refresh, name="book-refresh", daemon=True).start()
+
+
+def _reponse_book(res):
+    res["refresh_minutes"] = REFRESH_MINUTES
+    return jsonify(res)
+
+
+@app.post("/api/book")
+def api_booker():
+    """Booke le produit qui vient d'être pricé (mêmes paramètres que la route de pricing)."""
+    try:
+        data = _json_dict()
+        parametres = data.get("parametres")
+        if not isinstance(parametres, dict):
+            raise ValueError("Les paramètres du produit sont manquants.")
+        ligne = book_engine.booker(data.get("produit"), parametres, ticker=data.get("ticker", ""),
+                                   devise=data.get("devise", ""), sens=data.get("sens", "achat"),
+                                   quantite=data.get("quantite", 1),
+                                   prix_execution=data.get("prix_execution"))
+        return jsonify({"trade": {k: v for k, v in ligne.items() if not k.endswith("_json")}})
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except (TypeError, ValueError, KeyError, OverflowError) as e:
+        return _err(str(e))
+    except Exception as e:
+        return _err(f"Le booking a échoué : {e}", 500)
+
+
+@app.get("/api/book")
+def api_book():
+    """Positions valorisées avec les derniers cours connus (sans appel à Yahoo, sans écriture)."""
+    try:
+        return _reponse_book(book_engine.valoriser(enregistrer=False))
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except Exception as e:
+        return _err(f"Lecture du book impossible : {e}", 500)
+
+
+@app.post("/api/book/refresh")
+def api_book_refresh():
+    """Bouton Refresh : nouveaux cours Yahoo, revalorisation, écriture dans l'Excel."""
+    try:
+        return _reponse_book(rafraichir_book())
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except Exception as e:
+        return _err(f"Refresh impossible : {e}", 500)
+
+
+@app.post("/api/book/<id_trade>/cloturer")
+def api_book_cloturer(id_trade):
+    try:
+        return jsonify({"position": book_engine.cloturer(id_trade)})
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except ValueError as e:
+        return _err(str(e))
+
+
+@app.post("/api/book/<id_trade>/annuler")
+def api_book_annuler(id_trade):
+    try:
+        book_engine.annuler(id_trade)
+        return jsonify({"ok": True})
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except ValueError as e:
+        return _err(str(e))
+
+
+@app.post("/api/book/marque_vol")
+def api_book_marque_vol():
+    """Vol de marque d'un sous-jacent (vide = on revient à la vol de chaque booking)."""
+    try:
+        data = _json_dict()
+        book_engine.marquer_vol(data.get("ticker"), data.get("vol_pct"))
+        return _reponse_book(book_engine.valoriser(enregistrer=False))
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except (TypeError, ValueError) as e:
+        return _err(str(e))
+
+
+@app.post("/api/book/cours")
+def api_book_cours():
+    """Cours saisi à la main (sous-jacent sans ticker Yahoo, ou marché fermé)."""
+    try:
+        data = _json_dict()
+        book_engine.saisir_cours(data.get("ticker"), data.get("spot"))
+        return _reponse_book(book_engine.valoriser(enregistrer=False))
+    except book_engine.ErreurBook as e:
+        return _err(str(e), 409)
+    except (TypeError, ValueError) as e:
+        return _err(str(e))
+
+
 if __name__ == "__main__":
     import os
+    demarrer_refresh_automatique()
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "5001")), debug=False)

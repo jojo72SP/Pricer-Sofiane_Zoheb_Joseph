@@ -23,6 +23,7 @@
       <button class="tab active" role="tab" aria-selected="true" data-panel="panel-options">Options vanilles</button>
       <button class="tab" role="tab" aria-selected="false" data-panel="panel-strategies">Stratégies</button>
       <button class="tab" role="tab" aria-selected="false" data-panel="panel-structured">Produits structurés</button>
+      <button class="tab" role="tab" aria-selected="false" data-panel="panel-book">Book &amp; PnL</button>
     </nav>
   </div>
   <div class="goldrule"></div>
@@ -31,7 +32,7 @@
 <main>
 
 <!-- ============ Paramètres de marché à t0 (partagés par tous les onglets) ============ -->
-<section class="card market" aria-labelledby="mk-title">
+<section class="card market" id="market-card" aria-labelledby="mk-title">
   <h2 id="mk-title"><span class="num">t₀</span>Paramètres de marché</h2>
   <div class="market-grid">
     <div class="wide" style="position:relative">
@@ -239,6 +240,29 @@
     </form>
   </div>
   <div class="results" id="st-results"><div class="empty">Lance un calcul pour voir les résultats.</div></div>
+</section>
+
+<!-- ============ IV. Book et PnL ============ -->
+<section id="panel-book" hidden>
+  <div class="card book-head">
+    <h2><span class="num">IV</span>Book de trading</h2>
+    <div class="book-bar">
+      <button class="primary" type="button" id="book-refresh">Refresh des cours et du PnL</button>
+      <p id="book-status" class="status" role="status" aria-live="polite"></p>
+    </div>
+    <p class="hint" id="book-info">Booke un produit depuis les onglets I à III (bouton « Booker » sous le résultat). Les cours sont relevés automatiquement toutes les 15 minutes tant que le serveur tourne, et stockés avec le book dans le fichier Excel.</p>
+  </div>
+  <div id="book-metrics"></div>
+  <div class="card chart-card">
+    <h2>Sous-jacents</h2>
+    <div class="tbl-wrap" id="book-sj"><p class="chart-note">Aucun trade dans le book.</p></div>
+    <p class="chart-note">Vol de marque : la vol utilisée pour revaloriser tous les trades du sous-jacent (vide = vol saisie au booking de chaque trade). Spot manuel : pour un sous-jacent sans ticker Yahoo ou un marché fermé.</p>
+  </div>
+  <div class="card chart-card">
+    <h2>Positions</h2>
+    <div class="tbl-wrap" id="book-positions"><p class="chart-note">Aucun trade dans le book.</p></div>
+    <p class="chart-note">Valeur = sens × quantité × valeur unitaire du modèle avec le dernier cours. PnL = valeur − valeur d’entrée (prix d’exécution). Les produits sont valorisés « encore en vie » : un rappel, un KO ou des coupons déjà versés ne sont pas reconstitués, il faut clôturer le trade quand ça arrive.</p>
+  </div>
 </section>
 
 <p class="footer">Valeurs indicatives. Hypothèses de Black–Scholes : r, q et σ constants, pas de smile, pas de risque de défaut de l'émetteur.</p>
