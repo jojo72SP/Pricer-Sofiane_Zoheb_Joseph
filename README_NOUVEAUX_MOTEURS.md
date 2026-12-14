@@ -101,7 +101,7 @@ Cas limites vérifiés : fourchette immense → présence de 100 % ; fourchette 
 - `templates/index.html` : la structure (en-tête, bloc t₀, trois onglets, formulaires).
 - `static/style.css` : l'apparence. Les couleurs sont les variables en tête de fichier (`--ink`, `--gold`, …).
 - `static/app.js` : la logique, découpée en six sections numérotées en tête de fichier. `renderChart` dessine les graphiques en SVG (graduations rondes, aires gain/perte). `greeksCard` affiche le tableau des grecs.
-- `static/logo.svg` : logo générique à remplacer par le logo officiel (même nom de fichier).
+- `static/logo.png` : logo S&P Academy (globe doré), `static/favicon.png` : icône de l’onglet.
 
 Pour ajouter un produit : une route et un moteur côté Python, un `<form data-product="...">` dans `index.html`, une option dans la liste des produits, un bloc de soumission dans `app.js`.
 

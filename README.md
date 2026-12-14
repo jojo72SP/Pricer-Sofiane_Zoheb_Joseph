@@ -74,7 +74,7 @@ Le graphique Phoenix représente seulement le remboursement final des scénarios
 - `strutu_engine.py` : moteurs Phoenix et Plain.
 - `market_data_engine.py` : données de marché utiles au pricing.
 - `volatility_engine.py` : rendements et volatilité historique nécessaires aux paramètres.
-- `templates/index.html`, `static/style.css`, `static/app.js` : interface (structure, apparence, logique). `static/logo.svg` est le logo : remplacer ce fichier suffit à le changer ; les couleurs sont les variables en tête de `style.css`.
+- `templates/index.html`, `static/style.css`, `static/app.js` : interface (structure, apparence, logique). `static/logo.png` est le logo (globe S&P Academy) et `static/favicon.png` l’icône de l’onglet : remplacer ces fichiers suffit à les changer ; les couleurs sont les variables en tête de `style.css`.
 - `requirements.txt` : bibliothèques nécessaires.
 - `tests/` : vérifications des routes et des mécanismes.
 

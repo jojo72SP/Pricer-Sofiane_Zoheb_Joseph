@@ -24,7 +24,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);-w
 /* ---------- En-tête ---------- */
 .masthead{border-bottom:1px solid var(--line);background:var(--bg)}
 .mast-inner{max-width:1320px;margin:auto;padding:14px 20px 0;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.logo{width:46px;height:46px;flex:none}
+.logo{width:64px;height:64px;flex:none;object-fit:contain;margin:-6px 0}
 .titles{display:flex;flex-direction:column;line-height:1.15;margin-right:auto}
 .org{font:600 22px var(--serif);letter-spacing:.01em}
 .sub{font-size:12.5px;color:var(--muted);letter-spacing:.04em;margin-top:3px}
